@@ -89,6 +89,10 @@ func (m WhoAmIModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m WhoAmIModel) Reset() WhoAmIModel {
+	return NewWhoAmIModel()
+}
+
 func (m WhoAmIModel) View() string {
 	if m.quitting {
 		return successStyle.Render("Goodbye! 👋\n")

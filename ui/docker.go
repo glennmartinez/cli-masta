@@ -498,6 +498,10 @@ func (m DockerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m DockerModel) Reset() (DockerModel, error) {
+	return NewDockerModel()
+}
+
 func (m DockerModel) getMaxIndex() int {
 	if m.activeSection == DockerContainersSection {
 		return max(0, len(m.containers)-1)

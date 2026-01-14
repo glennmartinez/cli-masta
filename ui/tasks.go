@@ -166,6 +166,10 @@ func (m TaskModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+func (m TaskModel) Reset() TaskModel {
+	return NewTaskModel()
+}
+
 func (m TaskModel) View() string {
 	if m.quitting {
 		return ""

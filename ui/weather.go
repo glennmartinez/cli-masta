@@ -71,6 +71,10 @@ func (m WeatherModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+func (m WeatherModel) Reset() WeatherModel {
+	return NewWeatherModel()
+}
+
 func (m WeatherModel) View() string {
 	if m.quitting {
 		return ""

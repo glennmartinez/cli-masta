@@ -22,30 +22,32 @@ var (
 )
 
 type DashboardModel struct {
-	width      int
-	height     int
-	cpuUsage   int
-	memUsage   int
-	diskUsage  int
-	uptime     int
-	requests   int
-	activeConn int
-	quitting   bool
-	tick       int
-	welcomeMsg string
+	width       int
+	height      int
+	cpuUsage    int
+	memUsage    int
+	diskUsage   int
+	uptime      int
+	requests    int
+	activeConn  int
+	quitting    bool
+	tick        int
+	welcomeMsg  string
+	currentTime time.Time
 }
 
 func NewDashboardModel() DashboardModel {
 	return DashboardModel{
-		width:      80,
-		height:     24,
-		cpuUsage:   rand.Intn(100),
-		memUsage:   rand.Intn(100),
-		diskUsage:  65,
-		uptime:     12345,
-		requests:   1247,
-		activeConn: 42,
-		tick:       0,
+		width:       80,
+		height:      24,
+		cpuUsage:    rand.Intn(100),
+		memUsage:    rand.Intn(100),
+		diskUsage:   65,
+		uptime:      12345,
+		requests:    1247,
+		activeConn:  42,
+		tick:        0,
+		currentTime: time.Now(),
 	}
 }
 
@@ -81,10 +83,15 @@ func (m DashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.requests += rand.Intn(10)
 		m.activeConn = 30 + rand.Intn(30)
 		m.uptime++
+		m.currentTime = time.Now()
 		return m, tickCmd()
 	}
 
 	return m, nil
+}
+
+func (m DashboardModel) Reset() DashboardModel {
+	return NewDashboardModel()
 }
 
 func (m DashboardModel) View() string {
@@ -111,8 +118,9 @@ func (m DashboardModel) View() string {
 	uptimeBox := m.renderMetricBox("Uptime", m.uptime/3600, "hrs", false)
 	reqBox := m.renderMetricBox("Requests", m.requests, "", false)
 	connBox := m.renderMetricBox("Active Conn", m.activeConn, "", false)
+	datetimeBox := m.renderDateTimeBox()
 
-	row2 := lipgloss.JoinHorizontal(lipgloss.Top, uptimeBox, reqBox, connBox)
+	row2 := lipgloss.JoinHorizontal(lipgloss.Top, uptimeBox, reqBox, connBox, datetimeBox)
 	s.WriteString(row2 + "\n")
 
 	// CPU Usage Chart
@@ -177,6 +185,23 @@ func (m DashboardModel) renderStringBox(label string, value string, unit string,
 	if warning {
 		return activeBoxStyle.Width(28).Render(content)
 	}
+	return boxStyle.Width(28).Render(content)
+}
+
+func (m DashboardModel) renderDateTimeBox() string {
+	date := m.currentTime.Format("2006-01-02")
+	timeStr := m.currentTime.Format("15:04:05")
+
+	labelText := metricLabelStyle.Render("Date & Time")
+	dateTimeText := metricValueStyle.Render(fmt.Sprintf("%s %s", date, timeStr))
+
+	content := lipgloss.JoinVertical(
+		lipgloss.Left,
+		labelText,
+		"",
+		dateTimeText,
+	)
+
 	return boxStyle.Width(28).Render(content)
 }
 

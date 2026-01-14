@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"os"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/glennmartin/cli-tool/config"
+	"github.com/glennmartin/cli-tool/ui"
 	"github.com/spf13/cobra"
 )
 
@@ -20,7 +22,11 @@ This tool provides an interactive task manager with a beautiful terminal UI.`,
 		}
 	},
 	Run: func(cmd *cobra.Command, args []string) {
-		cmd.Help()
+		p := tea.NewProgram(ui.NewMainViewModel(), tea.WithAltScreen())
+		if _, err := p.Run(); err != nil {
+			fmt.Fprintf(os.Stderr, "Error running program: %v\n", err)
+			os.Exit(1)
+		}
 	},
 }
 
