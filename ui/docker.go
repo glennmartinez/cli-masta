@@ -131,18 +131,20 @@ func NewDockerModel() (DockerModel, error) {
 	}
 
 	return DockerModel{
-		dockerClient:  cli,
-		activeSection: DockerContainersSection,
-		currentView:   MainView,
-		selectedIndex: 0,
-		ready:         false,
-		loading:       true,
+		dockerClient:      cli,
+		activeSection:     DockerContainersSection,
+		currentView:       MainView,
+		selectedIndex:     0,
+		containerViewport: viewport.New(100, 15),
+		imageViewport:     viewport.New(100, 15),
+		detailViewport:    viewport.New(80, 40),
+		ready:             false,
+		loading:           true,
 	}, nil
 }
 
 func (m DockerModel) Init() tea.Cmd {
 	return tea.Batch(
-		tea.EnterAltScreen,
 		m.fetchDockerData(),
 		m.tickCmd(),
 	)
@@ -314,28 +316,28 @@ func (m DockerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 
-		// Initialize viewports on first resize
-		if !m.ready {
-			m.containerViewport = viewport.New(100, 15)
-			m.imageViewport = viewport.New(100, 15)
-			m.detailViewport = viewport.New(msg.Width-4, msg.Height-6)
-			m.containerViewport.YPosition = 0
-			m.imageViewport.YPosition = 0
-			m.detailViewport.YPosition = 0
-			m.ready = true
-		} else {
-			m.containerViewport.Width = 100
-			m.imageViewport.Width = 100
-			m.detailViewport.Width = msg.Width - 4
-			m.detailViewport.Height = msg.Height - 6
+		// Resize or create viewports to fit terminal dimensions
+		// Calculate content height for main views
+		contentHeight := msg.Height - 12
+		if contentHeight < 10 {
+			contentHeight = 10
 		}
+
+		// Always resize viewports to match terminal size
+		m.containerViewport = viewport.New(msg.Width-10, contentHeight)
+		m.imageViewport = viewport.New(msg.Width-10, contentHeight)
+		m.detailViewport = viewport.New(msg.Width-4, msg.Height)
+		m.containerViewport.YPosition = 0
+		m.imageViewport.YPosition = 0
+		m.detailViewport.YPosition = 0
+		m.ready = true
 
 		return m, nil
 
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "q", "ctrl+c":
-			return m, tea.Quit
+			return m, func() tea.Msg { return SwitchViewMsg{View: MainMenuView} }
 
 		case "esc":
 			// Go back to main view if in detail view
@@ -345,7 +347,7 @@ func (m DockerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.selectedContainerDetails = nil
 				return m, nil
 			}
-			return m, tea.Quit
+			return m, func() tea.Msg { return SwitchViewMsg{View: MainMenuView} }
 
 		case "tab", "right":
 			if m.currentView == MainView {
@@ -647,7 +649,7 @@ func (m DockerModel) renderStatusPanel() string {
 	}
 
 	content := lipgloss.JoinVertical(lipgloss.Left, status, lastUpdate)
-	return boxStyle.Width(100).Render(content)
+	return boxStyle.Width(m.width - 4).Render(content)
 }
 
 func (m DockerModel) renderTabs() string {
@@ -667,7 +669,7 @@ func (m DockerModel) renderTabs() string {
 
 func (m DockerModel) renderContainers() string {
 	if len(m.containers) == 0 {
-		return boxStyle.Width(80).Render("No containers found")
+		return boxStyle.Width(m.width - 4).Render("No containers found")
 	}
 
 	// Build all container items
@@ -704,12 +706,12 @@ func (m DockerModel) renderContainers() string {
 	content := strings.Join(items, "\n")
 	m.containerViewport.SetContent(content)
 
-	return boxStyle.Width(102).Height(17).Render(m.containerViewport.View())
+	return boxStyle.Width(m.width - 4).Height(m.height - 10).Render(m.containerViewport.View())
 }
 
 func (m DockerModel) renderImages() string {
 	if len(m.images) == 0 {
-		return boxStyle.Width(80).Render("No images found")
+		return boxStyle.Width(m.width - 4).Render("No images found")
 	}
 
 	// Build all image items
@@ -744,7 +746,7 @@ func (m DockerModel) renderImages() string {
 	content := strings.Join(items, "\n")
 	m.imageViewport.SetContent(content)
 
-	return boxStyle.Width(102).Height(17).Render(m.imageViewport.View())
+	return boxStyle.Width(m.width - 4).Height(m.height - 10).Render(m.imageViewport.View())
 }
 
 // Helper to truncate long strings
@@ -792,7 +794,7 @@ func (m DockerModel) renderImageDetails() string {
 	s.WriteString(header + "\n\n")
 
 	// Basic Information
-	s.WriteString(boxStyle.Width(80).Render(lipgloss.JoinVertical(lipgloss.Left,
+	s.WriteString(boxStyle.Width(m.width - 4).Render(lipgloss.JoinVertical(lipgloss.Left,
 		fmt.Sprintf("ID: %s", metricValueStyle.Render(details.ID[:12])),
 		fmt.Sprintf("Tags: %s", metricValueStyle.Render(strings.Join(details.RepoTags, ", "))),
 		fmt.Sprintf("Size: %s", metricValueStyle.Render(fmt.Sprintf("%.2f MB", float64(details.Size)/1024/1024))),
@@ -805,13 +807,13 @@ func (m DockerModel) renderImageDetails() string {
 
 	// Author and Labels
 	if details.Author != "" {
-		s.WriteString(boxStyle.Width(80).Render(fmt.Sprintf("Author: %s", metricValueStyle.Render(details.Author))))
+		s.WriteString(boxStyle.Width(m.width - 4).Render(fmt.Sprintf("Author: %s", metricValueStyle.Render(details.Author))))
 		s.WriteString("\n\n")
 	}
 
 	// Exposed Ports
 	if len(details.Ports) > 0 {
-		s.WriteString(boxStyle.Width(80).Render(lipgloss.JoinVertical(lipgloss.Left,
+		s.WriteString(boxStyle.Width(m.width - 4).Render(lipgloss.JoinVertical(lipgloss.Left,
 			"Exposed Ports:",
 			strings.Join(details.Ports, ", "),
 		)))
@@ -825,7 +827,7 @@ func (m DockerModel) renderImageDetails() string {
 		for key, value := range details.Labels {
 			labelLines = append(labelLines, fmt.Sprintf("  %s: %s", key, truncate(value, 50)))
 		}
-		s.WriteString(boxStyle.Width(80).Render(strings.Join(labelLines, "\n")))
+		s.WriteString(boxStyle.Width(m.width - 4).Render(strings.Join(labelLines, "\n")))
 		s.WriteString("\n\n")
 	}
 
@@ -841,7 +843,7 @@ func (m DockerModel) renderImageDetails() string {
 		if len(details.Layers) > 10 {
 			layerLines = append(layerLines, fmt.Sprintf("  ... and %d more layers", len(details.Layers)-10))
 		}
-		s.WriteString(boxStyle.Width(80).Render(strings.Join(layerLines, "\n")))
+		s.WriteString(boxStyle.Width(m.width - 4).Render(strings.Join(layerLines, "\n")))
 		s.WriteString("\n\n")
 	}
 
@@ -860,38 +862,41 @@ func (m DockerModel) renderContainerDetails() string {
 	details := m.selectedContainerDetails
 	var s strings.Builder
 
+	detailBoxStyle := lipgloss.NewStyle().Padding(1)
+
 	// Header
 	header := headerStyle.Render("📦 CONTAINER DETAILS")
 	s.WriteString(header + "\n\n")
 
+	columnWidth := (m.width - 4) / 3
+
 	// Basic Information
-	s.WriteString(boxStyle.Width(80).Render(lipgloss.JoinVertical(lipgloss.Left,
+	basicBox := detailBoxStyle.Width(columnWidth).Render(lipgloss.JoinVertical(lipgloss.Left,
 		fmt.Sprintf("ID: %s", metricValueStyle.Render(details.ID[:12])),
 		fmt.Sprintf("Name: %s", metricValueStyle.Render(details.Name)),
 		fmt.Sprintf("Image: %s", metricValueStyle.Render(details.Image)),
 		fmt.Sprintf("State: %s", metricValueStyle.Render(details.State)),
 		fmt.Sprintf("Status: %s", metricValueStyle.Render(details.Status)),
 		fmt.Sprintf("Created: %s", metricValueStyle.Render(details.Created.Format("Jan 2, 2006 15:04:05"))),
-	)))
+	))
 
-	s.WriteString("\n\n")
-
-	// Uptime (if running)
+	uptimeBox := ""
 	if details.Uptime != "" {
-		s.WriteString(boxStyle.Width(80).Render(fmt.Sprintf("Uptime: %s", successStyle.Render(details.Uptime))))
-		s.WriteString("\n\n")
+		uptimeBox = detailBoxStyle.Width(columnWidth).Render(fmt.Sprintf("Uptime: %s", successStyle.Render(details.Uptime)))
 	}
 
-	// Port Mappings
+	portsBox := ""
 	if len(details.Ports) > 0 {
 		var portLines []string
 		portLines = append(portLines, "Port Mappings:")
 		for _, port := range details.Ports {
 			portLines = append(portLines, fmt.Sprintf("  %s", port))
 		}
-		s.WriteString(boxStyle.Width(80).Render(strings.Join(portLines, "\n")))
-		s.WriteString("\n\n")
+		portsBox = detailBoxStyle.Width(columnWidth).Render(strings.Join(portLines, "\n"))
 	}
+
+	s.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, basicBox, uptimeBox, portsBox))
+	s.WriteString("\n")
 
 	// Mount Points
 	if len(details.Mounts) > 0 {
@@ -900,8 +905,8 @@ func (m DockerModel) renderContainerDetails() string {
 		for _, mount := range details.Mounts {
 			mountLines = append(mountLines, fmt.Sprintf("  %s", truncate(mount, 70)))
 		}
-		s.WriteString(boxStyle.Width(80).Render(strings.Join(mountLines, "\n")))
-		s.WriteString("\n\n")
+		s.WriteString(detailBoxStyle.Width(m.width - 4).Render(strings.Join(mountLines, "\n")))
+		s.WriteString("\n")
 	}
 
 	// Networks
@@ -911,8 +916,8 @@ func (m DockerModel) renderContainerDetails() string {
 		for networkName := range details.Networks {
 			networkLines = append(networkLines, fmt.Sprintf("  %s", networkName))
 		}
-		s.WriteString(boxStyle.Width(80).Render(strings.Join(networkLines, "\n")))
-		s.WriteString("\n\n")
+		s.WriteString(detailBoxStyle.Width(m.width - 4).Render(strings.Join(networkLines, "\n")))
+		s.WriteString("\n")
 	}
 
 	// Environment Variables (if any)
@@ -927,8 +932,8 @@ func (m DockerModel) renderContainerDetails() string {
 		if len(details.Config.Env) > 10 {
 			envLines = append(envLines, fmt.Sprintf("  ... and %d more variables", len(details.Config.Env)-10))
 		}
-		s.WriteString(boxStyle.Width(80).Render(strings.Join(envLines, "\n")))
-		s.WriteString("\n\n")
+		s.WriteString(detailBoxStyle.Width(m.width - 4).Render(strings.Join(envLines, "\n")))
+		s.WriteString("\n")
 	}
 
 	// Help text

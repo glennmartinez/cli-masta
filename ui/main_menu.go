@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -109,7 +111,20 @@ func (m MainViewModel) tickCmd() tea.Cmd {
 
 func (m MainViewModel) fetchDockerStatus() tea.Cmd {
 	return func() tea.Msg {
-		cli, err := client.NewClientWithOpts(client.FromEnv)
+		if os.Getenv("DOCKER_HOST") == "" {
+			homeDir, err := os.UserHomeDir()
+			if err == nil {
+				macDockerSock := filepath.Join(homeDir, ".docker", "run", "docker.sock")
+				if _, err := os.Stat(macDockerSock); err == nil {
+					os.Setenv("DOCKER_HOST", "unix://"+macDockerSock)
+				}
+			}
+		}
+
+		cli, err := client.NewClientWithOpts(
+			client.FromEnv,
+			client.WithAPIVersionNegotiation(),
+		)
 		if err != nil {
 			return DockerStatusMsg{Alive: false, Error: err}
 		}
@@ -162,15 +177,18 @@ func (m MainViewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		if msg.String() == "esc" && m.currentView != MainMenuView {
 			m.currentView = MainMenuView
-			return m, nil
+			return m, tea.Batch(m.tickCmd(), m.fetchDockerStatus())
 		}
 
-	case tickMsg:
-		m.tick++
-		m.cpuUsage = rand.Intn(100)
-		m.memUsage = 60 + rand.Intn(20)
-		m.currentTime = time.Time(msg)
-		return m, tea.Batch(m.tickCmd(), m.fetchDockerStatus())
+	case mainTickMsg:
+		if m.currentView == MainMenuView {
+			m.tick++
+			m.cpuUsage = rand.Intn(100)
+			m.memUsage = 60 + rand.Intn(20)
+			m.currentTime = time.Time(msg)
+			return m, tea.Batch(m.tickCmd(), m.fetchDockerStatus())
+		}
+		return m, nil
 
 	case DockerStatusMsg:
 		m.dockerStatus.Alive = msg.Alive
@@ -196,6 +214,66 @@ func (m MainViewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateWhoAmI(msg)
 	}
 
+	return m.forwardAllMessages(msg)
+}
+
+func (m MainViewModel) forwardMessage(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch m.currentView {
+	case SystemDashboardView:
+		newModel, cmd := m.systemDashboard.Update(msg)
+		m.systemDashboard = newModel.(DashboardModel)
+		return m, cmd
+	case TasksView:
+		newModel, cmd := m.taskManager.Update(msg)
+		m.taskManager = newModel.(TaskModel)
+		return m, cmd
+	case DockerDashboardView:
+		if m.dockerDashboard != nil {
+			newModel, cmd := m.dockerDashboard.Update(msg)
+			*m.dockerDashboard = newModel.(DockerModel)
+			return m, cmd
+		}
+	case WeatherView:
+		newModel, cmd := m.weatherModel.Update(msg)
+		m.weatherModel = newModel.(WeatherModel)
+		return m, cmd
+	case WhoAmIView:
+		newModel, cmd := m.whoAmIModel.Update(msg)
+		m.whoAmIModel = newModel.(WhoAmIModel)
+		return m, cmd
+	}
+	return m, nil
+}
+
+func (m MainViewModel) forwardAllMessages(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.currentView == MainMenuView {
+		return m, nil
+	}
+
+	switch m.currentView {
+	case SystemDashboardView:
+		newModel, cmd := m.systemDashboard.Update(msg)
+		m.systemDashboard = newModel.(DashboardModel)
+		return m, cmd
+	case TasksView:
+		newModel, cmd := m.taskManager.Update(msg)
+		m.taskManager = newModel.(TaskModel)
+		return m, cmd
+	case DockerDashboardView:
+		if m.dockerDashboard != nil {
+			newModel, cmd := m.dockerDashboard.Update(msg)
+			*m.dockerDashboard = newModel.(DockerModel)
+			return m, cmd
+		}
+	case WeatherView:
+		newModel, cmd := m.weatherModel.Update(msg)
+		m.weatherModel = newModel.(WeatherModel)
+		return m, cmd
+	case WhoAmIView:
+		newModel, cmd := m.whoAmIModel.Update(msg)
+		m.whoAmIModel = newModel.(WhoAmIModel)
+		return m, cmd
+	}
 	return m, nil
 }
 
@@ -210,25 +288,43 @@ func (m MainViewModel) updateMainMenu(msg tea.Msg) (tea.Model, tea.Cmd) {
 				case "System Dashboard":
 					m.systemDashboard = NewDashboardModel()
 					m.currentView = SystemDashboardView
+					return m, tea.Batch(m.systemDashboard.Init(), func() tea.Msg {
+						return tea.WindowSizeMsg{Width: m.width, Height: m.height}
+					})
 				case "Task Manager":
 					m.taskManager = NewTaskModel()
 					m.currentView = TasksView
+					return m, tea.Batch(m.taskManager.Init(), func() tea.Msg {
+						return tea.WindowSizeMsg{Width: m.width, Height: m.height}
+					})
 				case "Docker Manager":
 					if !m.dockerStatus.Alive {
+						m.dockerError = "Docker is not available. Please start Docker and try again."
 						return m, nil
 					}
 					dockerModel, err := NewDockerModel()
 					if err != nil {
+						m.dockerError = fmt.Sprintf("Failed to connect to Docker: %v", err)
 						return m, nil
 					}
 					m.dockerDashboard = &dockerModel
+					m.dockerError = ""
 					m.currentView = DockerDashboardView
+					return m, tea.Batch(m.dockerDashboard.Init(), func() tea.Msg {
+						return tea.WindowSizeMsg{Width: m.width, Height: m.height}
+					})
 				case "Weather":
 					m.weatherModel = NewWeatherModel()
 					m.currentView = WeatherView
+					return m, tea.Batch(m.weatherModel.Init(), func() tea.Msg {
+						return tea.WindowSizeMsg{Width: m.width, Height: m.height}
+					})
 				case "Who Am I":
 					m.whoAmIModel = NewWhoAmIModel()
 					m.currentView = WhoAmIView
+					return m, tea.Batch(m.whoAmIModel.Init(), func() tea.Msg {
+						return tea.WindowSizeMsg{Width: m.width, Height: m.height}
+					})
 				}
 			}
 		}
@@ -308,6 +404,11 @@ func (m MainViewModel) renderMainMenu() string {
 	s.WriteString(statusPanel + "\n\n")
 
 	s.WriteString(m.menuList.View() + "\n\n")
+
+	if m.dockerError != "" {
+		errorBox := boxStyle.Width(m.width - 10).Render(errorStyle.Render("❌ " + m.dockerError))
+		s.WriteString(errorBox + "\n\n")
+	}
 
 	help := helpStyle.Render("↑/↓: Navigate • Enter: Select • ESC: Back • q: Quit")
 	s.WriteString(help)
